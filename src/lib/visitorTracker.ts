@@ -25,8 +25,18 @@ function visitorDetails() {
 }
 
 function trackingClient(visitorId: string, sessionId: string) {
+  const trackingFetch: typeof fetch = (input, init) => {
+    const headers = new Headers(
+      typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
+    );
+    if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+    // Supabase's current publishable keys are not bearer JWTs.
+    if (SUPABASE_PUBLISHABLE_KEY.startsWith("sb_publishable_") && headers.get("Authorization") === `Bearer ${SUPABASE_PUBLISHABLE_KEY}`) headers.delete("Authorization");
+    headers.set("apikey", SUPABASE_PUBLISHABLE_KEY);
+    return fetch(input, { ...init, headers });
+  };
   return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { "x-visitor-id": visitorId, "x-session-id": sessionId } },
+    global: { headers: { "x-visitor-id": visitorId, "x-session-id": sessionId }, fetch: trackingFetch },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }
