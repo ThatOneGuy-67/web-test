@@ -5,6 +5,8 @@ const SESSION_KEY = "tog_session_id";
 const HEARTBEAT_MS = 30_000;
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+let cachedClient: ReturnType<typeof createClient> | null = null;
+let cachedClientKey = "";
 
 function id(key: string, storage: Storage): string {
   const existing = storage.getItem(key);
@@ -25,6 +27,8 @@ function visitorDetails() {
 }
 
 function trackingClient(visitorId: string, sessionId: string) {
+  const key = `${visitorId}:${sessionId}`;
+  if (cachedClient && cachedClientKey === key) return cachedClient;
   const trackingFetch: typeof fetch = (input, init) => {
     const headers = new Headers(
       typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
@@ -35,10 +39,12 @@ function trackingClient(visitorId: string, sessionId: string) {
     headers.set("apikey", SUPABASE_PUBLISHABLE_KEY);
     return fetch(input, { ...init, headers });
   };
-  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  cachedClientKey = key;
+  cachedClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: { headers: { "x-visitor-id": visitorId, "x-session-id": sessionId }, fetch: trackingFetch },
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "tog-visitor-tracker" },
   });
+  return cachedClient;
 }
 
 /** Records deliberate router navigation through the server-side validated RPC. */
@@ -71,7 +77,8 @@ export function getTrackedVisitorId() { return typeof window === "undefined" ? n
 export async function checkVisitorBanned(): Promise<boolean> {
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || typeof window === "undefined") return false;
   const visitorId = id(VISITOR_KEY, localStorage);
-  const { data, error } = await trackingClient(visitorId, "").rpc("is_current_visitor_banned");
+  const sessionId = sessionStorage.getItem(SESSION_KEY) ?? "ban-check";
+  const { data, error } = await trackingClient(visitorId, sessionId).rpc("is_current_visitor_banned");
   if (error) { console.warn("Visitor ban check unavailable:", error.message); return false; }
   return data === true;
 }
