@@ -36,6 +36,7 @@ const HubSidebar = ({ active, onSelect, enabledViews = {}, maintenanceViews = {}
             key={it.id}
             onClick={() => onSelect(it.id)}
             title={it.label}
+            data-tour-target={`hub-${it.id}`}
             className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200
               ${isActive
                 ? 'bg-primary/15 text-primary border border-primary/30 shadow-[0_0_18px_hsl(var(--glow-primary)/0.25)]'

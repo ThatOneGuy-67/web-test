@@ -69,6 +69,7 @@ const BrowserChrome = ({
           onFocus={e => e.currentTarget.select()}
           onKeyDown={handleKey}
           aria-label="Address bar"
+          data-tour-target="address-bar"
           className="flex-1 bg-transparent outline-none text-sm min-w-0"
         />
       </div>

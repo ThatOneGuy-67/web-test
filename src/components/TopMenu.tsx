@@ -39,6 +39,16 @@ const TopMenu = ({ active, layoutStyle, themeId, onSelect, onOpenSettings, onOpe
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
 
+  useEffect(() => {
+    const handleTourStep = (event: Event) => {
+      const detail = (event as CustomEvent<{ step: number }>).detail;
+      setOpen(detail.step === 1);
+    };
+
+    window.addEventListener("tog:tour-step", handleTourStep);
+    return () => window.removeEventListener("tog:tour-step", handleTourStep);
+  }, []);
+
   const currentTheme = THEMES.find(t => t.id === themeId);
 
   return (

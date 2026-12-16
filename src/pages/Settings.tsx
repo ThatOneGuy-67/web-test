@@ -153,7 +153,7 @@ const SettingsPage = () => {
           </nav>
 
           {/* Content */}
-          <div className="glass-panel p-4 sm:p-6 space-y-5 animate-fade-in" key={tab}>
+          <div className="glass-panel p-4 sm:p-6 space-y-5 animate-fade-in" key={tab} data-tour-target="settings-area">
             {tab === 'general' && (
               <>
                 <Field label="Where should links open?">
