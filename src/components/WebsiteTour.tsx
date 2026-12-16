@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import "./WebsiteTour.css";
 
-const VERSION = "2";
+const VERSION = "3";
 const KEY = "tog.website-tour";
 
 const steps: {
@@ -75,39 +75,103 @@ const steps: {
     title: "Your account",
     description:
       "Accounts are optional. Create one to use the account features available on this site, or continue as a guest.",
-    target: '[data-tour-target="account-area"]',
+    target:
+      '[data-tour-target="account-profile"], [data-tour-target="account-area"]',
     path: "/account",
   },
 ];
 
-export function restartWebsiteTour() {
-  localStorage.removeItem(KEY);
-  window.dispatchEvent(new Event("tog:restart-tour"));
-}
-
-type Spot = {
+type Rect = {
   x: number;
   y: number;
   width: number;
   height: number;
 };
 
+export function restartWebsiteTour() {
+  localStorage.removeItem(KEY);
+  window.dispatchEvent(new Event("tog:restart-tour"));
+}
+
+function visible(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    getComputedStyle(element).visibility !== "hidden"
+  );
+}
+
+function connectorPath(card: DOMRect, target: DOMRect) {
+  const cardCenter = {
+    x: card.left + card.width / 2,
+    y: card.top + card.height / 2,
+  };
+  const targetCenter = {
+    x: target.left + target.width / 2,
+    y: target.top + target.height / 2,
+  };
+  const dx = targetCenter.x - cardCenter.x;
+  const dy = targetCenter.y - cardCenter.y;
+
+  if (dx === 0 && dy === 0) return "";
+
+  const cardScale =
+    1 /
+    Math.max(
+      Math.abs(dx) / Math.max(card.width / 2, 1),
+      Math.abs(dy) / Math.max(card.height / 2, 1),
+    );
+  const targetScale =
+    1 /
+    Math.max(
+      Math.abs(dx) / Math.max(target.width / 2, 1),
+      Math.abs(dy) / Math.max(target.height / 2, 1),
+    );
+
+  const start = {
+    x: cardCenter.x + dx * cardScale,
+    y: cardCenter.y + dy * cardScale,
+  };
+  const end = {
+    x: targetCenter.x - dx * targetScale,
+    y: targetCenter.y - dy * targetScale,
+  };
+
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (length < 8) return "";
+
+  const unitX = (end.x - start.x) / length;
+  const unitY = (end.y - start.y) / length;
+  const bend = Math.min(42, length * 0.12);
+  const control1 = {
+    x: start.x + unitX * length * 0.34 - unitY * bend,
+    y: start.y + unitY * length * 0.34 + unitX * bend,
+  };
+  const control2 = {
+    x: end.x - unitX * length * 0.34 - unitY * bend,
+    y: end.y - unitY * length * 0.34 + unitX * bend,
+  };
+
+  return `M ${start.x} ${start.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${end.x} ${end.y}`;
+}
+
 export default function WebsiteTour() {
   const location = useLocation();
   const navigate = useNavigate();
   const locationRef = useRef(location);
-  const startLocation = useRef("/");
+  const originalLocation = useRef("/");
   const cardRef = useRef<HTMLElement>(null);
 
   const [step, setStep] = useState<number | null>(null);
   const [accountPrompt, setAccountPrompt] = useState(false);
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [targetMissing, setTargetMissing] = useState(false);
-  const [spot, setSpot] = useState<Spot | null>(null);
-  const [cardPosition, setCardPosition] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+  const [spot, setSpot] = useState<Rect | null>(null);
+  const [cardPosition, setCardPosition] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  const [arrowPath, setArrowPath] = useState("");
 
   useEffect(() => {
     locationRef.current = location;
@@ -118,11 +182,12 @@ export default function WebsiteTour() {
       if (localStorage.getItem(KEY) === VERSION) return;
 
       const current = locationRef.current;
-      startLocation.current =
+      originalLocation.current =
         `${current.pathname}${current.search}${current.hash}`;
 
       setStep(0);
       setAccountPrompt(false);
+      window.dispatchEvent(new Event("tog:tour-start"));
     };
 
     open();
@@ -137,6 +202,7 @@ export default function WebsiteTour() {
     setTarget(null);
     setSpot(null);
     setCardPosition(null);
+    setArrowPath("");
     setTargetMissing(false);
 
     if (location.pathname !== current.path) {
@@ -147,27 +213,16 @@ export default function WebsiteTour() {
     if (!current.target) return;
 
     window.dispatchEvent(
-      new CustomEvent("tog:tour-step", {
-        detail: { step },
-      }),
+      new CustomEvent("tog:tour-step", { detail: { step } }),
     );
 
     let attempts = 0;
     let timer = 0;
 
     const findTarget = () => {
-      const elements = Array.from(
+      const element = Array.from(
         document.querySelectorAll<HTMLElement>(current.target!),
-      );
-
-      const element = elements.find((item) => {
-        const rect = item.getBoundingClientRect();
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          getComputedStyle(item).visibility !== "hidden"
-        );
-      });
+      ).find(visible);
 
       if (element) {
         element.scrollIntoView({
@@ -179,13 +234,11 @@ export default function WebsiteTour() {
         return;
       }
 
-      attempts++;
-
-      if (attempts >= 60) {
+      attempts += 1;
+      if (attempts >= 80) {
         setTargetMissing(true);
         return;
       }
-
       timer = window.setTimeout(findTarget, 100);
     };
 
@@ -196,121 +249,141 @@ export default function WebsiteTour() {
   useLayoutEffect(() => {
     if (!target || !cardRef.current) return;
 
-    const update = () => {
-      const targetRect = target.getBoundingClientRect();
-      const cardRect = cardRef.current!.getBoundingClientRect();
+    const updateCard = () => {
+      const rect = target.getBoundingClientRect();
+      const card = cardRef.current?.getBoundingClientRect();
+      if (!card || rect.width === 0 || rect.height === 0) return;
 
-      if (targetRect.width === 0 || targetRect.height === 0) return;
-
-      const margin = 14;
+      const padding = 8;
       const gap = 18;
-      const padded = {
-        x: targetRect.left - 8,
-        y: targetRect.top - 8,
-        width: targetRect.width + 16,
-        height: targetRect.height + 16,
+      const spotlight = {
+        x: rect.left - padding,
+        y: rect.top - padding,
+        width: rect.width + padding * 2,
+        height: rect.height + padding * 2,
       };
 
-      const candidates = [
+      const positions = [
         {
-          x: padded.x + padded.width + gap,
-          y: padded.y + padded.height / 2 - cardRect.height / 2,
+          x: spotlight.x + spotlight.width + gap,
+          y: spotlight.y + spotlight.height / 2 - card.height / 2,
         },
         {
-          x: padded.x - cardRect.width - gap,
-          y: padded.y + padded.height / 2 - cardRect.height / 2,
+          x: spotlight.x - card.width - gap,
+          y: spotlight.y + spotlight.height / 2 - card.height / 2,
         },
         {
-          x: padded.x + padded.width / 2 - cardRect.width / 2,
-          y: padded.y + padded.height + gap,
+          x: spotlight.x + spotlight.width / 2 - card.width / 2,
+          y: spotlight.y + spotlight.height + gap,
         },
         {
-          x: padded.x + padded.width / 2 - cardRect.width / 2,
-          y: padded.y - cardRect.height - gap,
+          x: spotlight.x + spotlight.width / 2 - card.width / 2,
+          y: spotlight.y - card.height - gap,
         },
       ];
 
-      const fitting = candidates.find(
-        (position) =>
-          position.x >= margin &&
-          position.x + cardRect.width <= window.innerWidth - margin &&
-          position.y >= margin &&
-          position.y + cardRect.height <= window.innerHeight - margin,
+      const margin = 14;
+      const fits = positions.find(
+        ({ x, y }) =>
+          x >= margin &&
+          x + card.width <= window.innerWidth - margin &&
+          y >= margin &&
+          y + card.height <= window.innerHeight - margin,
       );
 
-      const position =
-        fitting ??
-        candidates
-          .map((candidate) => ({
-            ...candidate,
+      const chosen =
+        fits ??
+        positions
+          .map((position) => ({
+            ...position,
             score:
-              Math.max(0, margin - candidate.x) +
-              Math.max(
-                0,
-                candidate.x +
-                  cardRect.width -
-                  window.innerWidth +
-                  margin,
-              ) +
-              Math.max(0, margin - candidate.y) +
-              Math.max(
-                0,
-                candidate.y +
-                  cardRect.height -
-                  window.innerHeight +
-                  margin,
-              ),
+              Math.max(0, margin - position.x) +
+              Math.max(0, position.x + card.width - window.innerWidth + margin) +
+              Math.max(0, margin - position.y) +
+              Math.max(0, position.y + card.height - window.innerHeight + margin),
           }))
           .sort((a, b) => a.score - b.score)[0];
 
-      setSpot(padded);
+      setSpot(spotlight);
       setCardPosition({
         x: Math.max(
           margin,
-          Math.min(
-            position.x,
-            window.innerWidth - cardRect.width - margin,
-          ),
+          Math.min(chosen.x, window.innerWidth - card.width - margin),
         ),
         y: Math.max(
           margin,
-          Math.min(
-            position.y,
-            window.innerHeight - cardRect.height - margin,
-          ),
+          Math.min(chosen.y, window.innerHeight - card.height - margin),
         ),
       });
     };
 
-    update();
-
-    const observer = new ResizeObserver(update);
+    updateCard();
+    const observer = new ResizeObserver(updateCard);
     observer.observe(target);
-
     if (cardRef.current) observer.observe(cardRef.current);
 
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", updateCard);
+    window.addEventListener("scroll", updateCard, true);
 
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", updateCard);
+      window.removeEventListener("scroll", updateCard, true);
     };
   }, [target, step]);
 
-  const finish = () => {
+  useLayoutEffect(() => {
+    if (!target || !spot || !cardPosition || !cardRef.current) {
+      setArrowPath("");
+      return;
+    }
+
+    let frame = 0;
+
+    const updateArrow = () => {
+      const card = cardRef.current?.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      if (card && targetRect.width > 0 && targetRect.height > 0) {
+        setArrowPath(connectorPath(card, targetRect));
+      }
+    };
+
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateArrow);
+    };
+
+    scheduleUpdate();
+    const observer = new ResizeObserver(scheduleUpdate);
+    observer.observe(target);
+    if (cardRef.current) observer.observe(cardRef.current);
+
+    window.addEventListener("resize", scheduleUpdate);
+    window.addEventListener("scroll", scheduleUpdate, true);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("scroll", scheduleUpdate, true);
+    };
+  }, [target, spot, cardPosition, step]);
+
+  const complete = () => {
     localStorage.setItem(KEY, VERSION);
     setStep(null);
     setTarget(null);
-    setAccountPrompt(false);
-    navigate(startLocation.current);
+    setArrowPath("");
+    window.dispatchEvent(new Event("tog:tour-finish"));
+  };
+
+  const finish = () => {
+    complete();
+    navigate(originalLocation.current);
   };
 
   const createAccount = () => {
-    localStorage.setItem(KEY, VERSION);
-    setStep(null);
-    setTarget(null);
+    complete();
     navigate("/account?mode=sign-up");
   };
 
@@ -318,103 +391,64 @@ export default function WebsiteTour() {
 
   const current = steps[step];
   const Icon = accountPrompt ? UserRound : current.icon;
-  const centered =
-    step === 0 || accountPrompt || targetMissing || !target || !spot;
-
+  const centered = step === 0 || accountPrompt || targetMissing || !spot;
+  const hasSpotlight = !!spot && !!target && !accountPrompt;
   const cardStyle = centered
     ? undefined
     : cardPosition
       ? { left: cardPosition.x, top: cardPosition.y }
       : { visibility: "hidden" as const };
 
-  const arrow = (() => {
-    if (
-      !spot ||
-      !cardPosition ||
-      !cardRef.current
-    ) {
-      return null;
-    }
-
-    const cardRect = cardRef.current.getBoundingClientRect();
-    const targetX = spot.x + spot.width / 2;
-    const targetY = spot.y + spot.height / 2;
-    const cardX = cardRect.left + cardRect.width / 2;
-    const cardY = cardRect.top + cardRect.height / 2;
-
-    const dx = targetX - cardX;
-    const dy = targetY - cardY;
-
-    let startX = cardX;
-    let startY = cardY;
-
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      startX = dx > 0 ? cardRect.right : cardRect.left;
-      startY = cardY;
-    } else {
-      startX = cardX;
-      startY = dy > 0 ? cardRect.bottom : cardRect.top;
-    }
-
-    const bend = 36;
-    const controlX =
-      Math.abs(dx) >= Math.abs(dy)
-        ? startX + Math.sign(dx) * bend
-        : startX;
-
-    const controlY =
-      Math.abs(dx) >= Math.abs(dy)
-        ? startY
-        : startY + Math.sign(dy) * bend;
-
-    return `M ${startX} ${startY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
-  })();
-
   return (
     <div className="website-tour-layer" aria-live="polite">
-      {spot && (
-        <svg className="website-tour-dimmer" aria-hidden="true">
-          <defs>
-            <mask id="website-tour-mask">
-              <rect width="100%" height="100%" fill="white" />
+      <svg
+        className="website-tour-dimmer"
+        viewBox={`0 0 ${window.innerWidth} ${window.innerHeight}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <mask id="website-tour-mask">
+            <rect width="100%" height="100%" fill="white" />
+            {hasSpotlight && (
               <rect
-                x={spot.x}
-                y={spot.y}
-                width={spot.width}
-                height={spot.height}
+                x={spot!.x}
+                y={spot!.y}
+                width={spot!.width}
+                height={spot!.height}
                 rx="14"
                 fill="black"
               />
-            </mask>
-          </defs>
-          <rect
-            width="100%"
-            height="100%"
-            fill="rgba(3, 3, 12, 0.76)"
-            mask="url(#website-tour-mask)"
-          />
-        </svg>
-      )}
+            )}
+          </mask>
+        </defs>
+        <rect
+          width="100%"
+          height="100%"
+          fill="rgba(3, 3, 12, 0.72)"
+          mask="url(#website-tour-mask)"
+        />
+      </svg>
 
-      {!spot && (
-        <div className="website-tour-dimmer-solid" aria-hidden="true" />
-      )}
-
-      {spot && (
+      {hasSpotlight && (
         <>
           <div
             className="website-tour-spotlight"
             style={{
-              left: spot.x,
-              top: spot.y,
-              width: spot.width,
-              height: spot.height,
+              left: spot!.x,
+              top: spot!.y,
+              width: spot!.width,
+              height: spot!.height,
             }}
             aria-hidden="true"
           />
-
-          {arrow && (
-            <svg className="website-tour-arrow" aria-hidden="true">
+          {arrowPath && (
+            <svg
+              className="website-tour-arrow"
+              viewBox={`0 0 ${window.innerWidth} ${window.innerHeight}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
               <defs>
                 <marker
                   id="website-tour-arrowhead"
@@ -426,11 +460,15 @@ export default function WebsiteTour() {
                 >
                   <path
                     d="M 0 0 L 10 5 L 0 10 z"
-                    fill="rgba(220, 205, 255, 0.98)"
+                    fill="hsl(var(--primary))"
                   />
                 </marker>
               </defs>
-              <path d={arrow} markerEnd="url(#website-tour-arrowhead)" />
+              <path
+                d={arrowPath}
+                pathLength="1"
+                markerEnd="url(#website-tour-arrowhead)"
+              />
             </svg>
           )}
         </>
@@ -464,13 +502,11 @@ export default function WebsiteTour() {
               <Icon aria-hidden="true" />
               <h2>Want to make an account?</h2>
             </div>
-
             <p className="website-tour-description">
               An account lets you use the account and profile features supported
               by TOG&apos;s Web. You can keep using guest-friendly features
               without one.
             </p>
-
             <div className="website-tour-account-actions">
               <button
                 type="button"
@@ -499,10 +535,7 @@ export default function WebsiteTour() {
                 <h2>{current.title}</h2>
               </div>
             </div>
-
-            <p className="website-tour-description">
-              {current.description}
-            </p>
+            <p className="website-tour-description">{current.description}</p>
 
             {targetMissing && (
               <p className="website-tour-unavailable">
@@ -519,7 +552,6 @@ export default function WebsiteTour() {
               >
                 Skip tour
               </button>
-
               <div className="website-tour-buttons">
                 {step > 0 && (
                   <button
@@ -530,7 +562,6 @@ export default function WebsiteTour() {
                     Back
                   </button>
                 )}
-
                 <button
                   type="button"
                   onClick={() =>

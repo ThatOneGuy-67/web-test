@@ -42,7 +42,7 @@ const TopMenu = ({ active, layoutStyle, themeId, onSelect, onOpenSettings, onOpe
   useEffect(() => {
     const handleTourStep = (event: Event) => {
       const detail = (event as CustomEvent<{ step: number }>).detail;
-      setOpen(detail.step === 1);
+      if (detail.step === 1) setOpen(false);
     };
 
     window.addEventListener("tog:tour-step", handleTourStep);

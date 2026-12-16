@@ -24,6 +24,18 @@ const HubSidebar = ({ active, onSelect, enabledViews = {}, maintenanceViews = {}
   // Close mobile drawer whenever the active view changes
   useEffect(() => { setMobileOpen(false); }, [active]);
 
+  useEffect(() => {
+    const handleTourStep = (event: Event) => {
+      const detail = (event as CustomEvent<{ step: number }>).detail;
+      if (detail.step === 1 && window.matchMedia("(max-width: 767px)").matches) {
+        setMobileOpen(true);
+      }
+    };
+
+    window.addEventListener("tog:tour-step", handleTourStep);
+    return () => window.removeEventListener("tog:tour-step", handleTourStep);
+  }, []);
+
   const width = collapsed ? 'md:w-16' : 'md:w-56';
 
   const NavList = ({ isCollapsed }: { isCollapsed: boolean }) => (
@@ -77,6 +89,7 @@ const HubSidebar = ({ active, onSelect, enabledViews = {}, maintenanceViews = {}
 
       {/* Desktop sidebar */}
       <aside
+        data-tour-target="main-navigation"
         className={`hidden md:flex ${width} shrink-0 transition-all duration-300 ease-out
           flex-col gap-2 p-2 border-r border-border/40 bg-card/30 backdrop-blur-xl`}
       >
