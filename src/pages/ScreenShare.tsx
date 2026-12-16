@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, MonitorUp, MonitorStop, Smartphone, Wifi, ShieldCheck,
-  AlertCircle, Volume2, Radio, ExternalLink, Copy, Check,
+  AlertCircle, Radio, ExternalLink, Copy, Check,
 } from 'lucide-react';
 
 type CaptureState = 'idle' | 'starting' | 'sharing' | 'error';
