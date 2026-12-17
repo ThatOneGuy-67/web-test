@@ -106,6 +106,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
   const roomCodeRef = useRef("");
   const userIdRef = useRef("");
   const seatIdRef = useRef("");
+  const publicRoomPublishedRef = useRef(false);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
@@ -194,7 +195,10 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
         const { database } = getScreenShareServices();
         if (previousMode === "host") {
           // Remove the public directory entry as well as room and signaling data.
-          await remove(ref(database, "screenSharePublicRooms/" + previousCode));
+          if (publicRoomPublishedRef.current) {
+            await remove(ref(database, "screenSharePublicRooms/" + previousCode));
+            publicRoomPublishedRef.current = false;
+          }
           await remove(ref(database, "screenShareSignals/" + previousCode));
           await remove(ref(database, "screenShareRooms/" + previousCode));
         } else if (previousUid) {
@@ -363,6 +367,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
           createdAt: Date.now(),
           viewerCount: 0,
         });
+        publicRoomPublishedRef.current = true;
         const publicRoomDisconnect = onDisconnect(publicRoomRef);
         await publicRoomDisconnect.remove();
         disconnectsRef.current.push(publicRoomDisconnect);
@@ -472,7 +477,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       }));
 
       rememberUnsubscribe(onValue(participantsRef, (snapshot) => {
-        const currentViewers = Math.max(0, snapshot.numChildren() - 1);
+        const currentViewers = Math.max(0, snapshot.size - 1);
         setViewerCount(currentViewers);
         if (listPublicly) {
           void update(publicRoomRef, { viewerCount: currentViewers }).catch((updateError) => {
