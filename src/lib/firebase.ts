@@ -1,4 +1,4 @@
-import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
+import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
 import { getDatabase, type Database } from "firebase/database";
 import {
@@ -7,12 +7,14 @@ import {
   type AppCheck,
 } from "firebase/app-check";
 
+// Screen Mirror deliberately uses its own named Firebase app and its own
+// Firebase project. It must not share TOG's Web Chat database or quotas.
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  apiKey: import.meta.env.VITE_SCREEN_MIRROR_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_SCREEN_MIRROR_FIREBASE_AUTH_DOMAIN,
+  databaseURL: import.meta.env.VITE_SCREEN_MIRROR_FIREBASE_DATABASE_URL,
+  projectId: import.meta.env.VITE_SCREEN_MIRROR_FIREBASE_PROJECT_ID,
+  appId: import.meta.env.VITE_SCREEN_MIRROR_FIREBASE_APP_ID,
 };
 
 const requiredConfig = [
@@ -33,21 +35,22 @@ let auth: Auth | null = null;
 let database: Database | null = null;
 
 if (isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApp() : initializeApp(config);
+  const existingApp = getApps().find((item) => item.name === "screen-mirror");
+  app = existingApp ?? initializeApp(config, "screen-mirror");
 
-  // App Check must be initialized before Auth/Realtime Database are used.
-  // Leave enforcement disabled in Firebase Console until this is deployed and tested.
-  const recaptchaKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
-  if (recaptchaKey && typeof window !== "undefined") {
+  // Initialize App Check before Auth/Realtime Database are used.
+  // Keep enforcement disabled in Firebase Console until this build is deployed
+  // and the App Check metrics show valid requests.
+  const recaptchaKey = import.meta.env.VITE_SCREEN_MIRROR_RECAPTCHA_SITE_KEY;
+  if (recaptchaKey && typeof window !== "undefined" && !existingApp) {
     try {
       appCheck = initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(recaptchaKey),
         isTokenAutoRefreshEnabled: true,
       });
     } catch (error) {
-      // Do not take down the page during setup if the site key is missing or
-      // App Check has already been initialized by another module.
-      console.warn("Screen Share App Check initialization warning:", error);
+      // Keep development usable while App Check is being configured.
+      console.warn("Screen Mirror App Check initialization warning:", error);
     }
   }
 
@@ -58,7 +61,7 @@ if (isFirebaseConfigured) {
 export function getScreenShareServices(): { auth: Auth; database: Database } {
   if (!auth || !database) {
     throw new Error(
-      "Screen Share is not configured yet. Add the Firebase VITE_* values, then rebuild the site.",
+      "Screen Mirror Firebase is not configured. Add the VITE_SCREEN_MIRROR_FIREBASE_* values, then restart or rebuild the site.",
     );
   }
 
