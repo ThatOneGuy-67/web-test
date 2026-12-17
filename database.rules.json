@@ -9,7 +9,7 @@
         "participants": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid && ((!data.exists() && newData.val() === 'viewer' && root.child('rooms').child($roomCode).child('status').val() === 'open') || (!newData.exists() && data.val() === 'viewer'))",
-            ".validate": "newData.val() === 'viewer' || (newData.val() === 'host' && auth.uid === root.child('rooms').child($roomCode).child('hostUid').val())"
+            ".validate": "newData.val() === 'viewer' || newData.val() === 'host'"
           }
         }
       }
@@ -19,7 +19,7 @@
         ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('hostUid').val()",
         "$viewerUid": {
           "offer": {
-            ".read": "auth != null && (auth.uid === root.child('rooms').child($roomCode).child('hostUid').val() || auth.uid === $viewerUid)",
+            ".read": "auth != null && (auth.uid === root.child('rooms').child($roomCode).child('hostUid').val() || (auth.uid === $viewerUid && root.child('rooms').child($roomCode).child('participants').child(auth.uid).val() === 'viewer'))",
             ".write": "auth != null && auth.uid === root.child('rooms').child($roomCode).child('hostUid').val()"
           },
           "answer": {
