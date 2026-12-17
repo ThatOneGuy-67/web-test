@@ -64,6 +64,14 @@ browser bundle. Server-side keys stay in your backend.
 `supabase/config.toml` only records a project ref for local tooling; replace
 it with your own if you use the Supabase CLI.
 
+## Screen Share
+
+Screen Share is included in the Hub sidebar and at `/screenshare`. It reuses the site's existing `VITE_FIREBASE_*` configuration and Firebase authentication; it does not create a second Firebase app or database.
+
+Features include PC and supported iPhone screen capture, invite links/codes, a custom player, room-only chat with a basic profanity mask, opt-in Public Lives, lower-bandwidth 720p/24–30 FPS capture targets, and a strict 30-person room limit (host included) using atomic Firebase seat claims.
+
+Its data uses separate `screenShareRooms`, `screenShareSignals`, and `screenSharePublicRooms` paths, leaving the existing Chat data paths alone. **Before using Screen Share, merge the rules from [screen-share-database-rules.fragment.json](screen-share-database-rules.fragment.json) into the existing Firebase Realtime Database rules. Do not replace your Web Chat rules.** See [SCREEN_SHARE_SETUP.md](SCREEN_SHARE_SETUP.md) for the steps.
+
 ## GitHub Actions
 
 Three workflows, none of which require secrets from anyone's account:
