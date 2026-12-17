@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   MoreVertical, Home, AppWindow, Bookmark, History, Download, Settings,
-  Command as CommandIcon, LayoutGrid, Monitor, Palette, UserRound,
+  Command as CommandIcon, LayoutGrid, Monitor, MonitorPlay, Palette, UserRound,
 } from 'lucide-react';
 import type { SidebarView } from '@/lib/views';
 import { THEMES } from '@/lib/themes';
@@ -16,6 +16,7 @@ interface Props {
   onChangeLayout: (l: 'browser' | 'hub') => void;
   onCycleTheme: () => void;
   onOpenAccount: () => void;
+  onOpenScreenShare: () => void;
 }
 
 const navItems: { id: SidebarView; label: string; icon: typeof Home }[] = [
@@ -26,7 +27,7 @@ const navItems: { id: SidebarView; label: string; icon: typeof Home }[] = [
   { id: 'downloads', label: 'Downloads', icon: Download },
 ];
 
-const TopMenu = ({ active, layoutStyle, themeId, onSelect, onOpenSettings, onOpenPalette, onChangeLayout, onCycleTheme, onOpenAccount }: Props) => {
+const TopMenu = ({ active, layoutStyle, themeId, onSelect, onOpenSettings, onOpenPalette, onChangeLayout, onCycleTheme, onOpenAccount, onOpenScreenShare }: Props) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -65,6 +66,10 @@ const TopMenu = ({ active, layoutStyle, themeId, onSelect, onOpenSettings, onOpe
       {open && (
         <div className="absolute right-0 top-full mt-2 w-64 glass-panel z-50 p-2 origin-top-right">
           <div className="px-2 pt-1 pb-2 text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Navigate</div>
+          <button onClick={() => { onOpenScreenShare(); setOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-foreground/85 hover:bg-secondary/40">
+            <MonitorPlay className="w-4 h-4 text-primary" />
+            <span>Screen Share</span>
+          </button>
           {navItems.map(it => {
             const Icon = it.icon;
             const isActive = active === it.id;
