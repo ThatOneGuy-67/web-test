@@ -236,7 +236,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     let unsubscribe: Unsubscribe | undefined;
     void getSignedInUser().then(({ database }) => {
       if (!mounted) return;
-      const publicRoomsQuery = query(ref(database, "publicRooms"), orderByChild("createdAt"), limitToLast(50));
+      const publicRoomsQuery = query(ref(database, "screenSharePublicRooms"), orderByChild("createdAt"), limitToLast(50));
       unsubscribe = onValue(publicRoomsQuery, (snapshot) => {
         const rooms: PublicRoom[] = [];
         snapshot.forEach((child) => {
@@ -343,6 +343,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
           });
           createdCode = candidate;
         } catch (createError) {
+          await remove(ref(database, "screenShareRooms/" + candidate)).catch(() => undefined);
           if (attempt === 4) throw createError;
         }
       }
