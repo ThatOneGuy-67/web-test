@@ -1,6 +1,6 @@
 # Screen Share in TOG's Web
 
-Screen Share is integrated into the existing TOG's Web Firebase project. It reuses the existing `VITE_FIREBASE_*` configuration and Firebase auth session; it does not need a second Firebase project or another Realtime Database.
+Screen Share is integrated into the existing TOG's Web Firebase project. It reuses the existing `VITE_SCREEN_MIRROR_FIREBASE_*` configuration and Firebase auth session; it does not need a second Firebase project or another Realtime Database.
 
 ## Where to open it
 
@@ -57,3 +57,6 @@ The seats are claimed with Realtime Database transactions. No `numChildren()` ru
 - Screen capture uses a 720p / 24–30 FPS target where the browser allows it. A viewer still gets a separate WebRTC connection, so the host's upload bandwidth can become the bottleneck with many viewers.
 - This is browser-to-browser sharing, not an AirPlay receiver. iPhone system audio is not captured by the browser screen-capture path.
 - A TURN relay or SFU can improve connectivity and scaling later. The current direct WebRTC implementation uses public STUN servers only.
+
+
+Screen Share uses its own Firebase project, separate from Web Chat. Add these GitHub Actions repository variables: `VITE_SCREEN_MIRROR_FIREBASE_API_KEY`, `VITE_SCREEN_MIRROR_FIREBASE_AUTH_DOMAIN`, `VITE_SCREEN_MIRROR_FIREBASE_DATABASE_URL`, `VITE_SCREEN_MIRROR_FIREBASE_PROJECT_ID`, and `VITE_SCREEN_MIRROR_FIREBASE_APP_ID`. The Pages workflow passes these values into the production build.
