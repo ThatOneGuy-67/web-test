@@ -314,8 +314,11 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       for (let attempt = 0; attempt < 5 && !createdCode; attempt += 1) {
         const candidate = makeRoomCode();
         try {
-          const seats: Record<string, string> = {};
-          for (let seat = 0; seat < MAX_ROOM_PARTICIPANTS; seat += 1) {
+          // Reserve seat00 as part of the initial room write. This avoids a
+          // second transaction that can abort if the database returns an
+          // unexpected initial seat value or the seat read is denied.
+          const seats: Record<string, string> = { seat00: user.uid };
+          for (let seat = 1; seat < MAX_ROOM_PARTICIPANTS; seat += 1) {
             seats["seat" + String(seat).padStart(2, "0")] = "open";
           }
           await set(ref(database, "screenShareRooms/" + candidate), {
@@ -324,16 +327,6 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
             status: "open",
             seats,
           });
-          const hostSeatRef = ref(database, "screenShareRooms/" + candidate + "/seats/seat00");
-          const hostSeatClaim = await runTransaction(
-            hostSeatRef,
-            (current) => current === "open" ? user.uid : undefined,
-            { applyLocally: false },
-          );
-          if (!hostSeatClaim.committed || hostSeatClaim.snapshot.val() !== user.uid) {
-            await remove(ref(database, "screenShareRooms/" + candidate));
-            throw new Error("Could not reserve the host seat. Please try again.");
-          }
           await set(ref(database, "screenShareRooms/" + candidate + "/participants/" + user.uid), {
             role: "host",
             seatId: "seat00",
