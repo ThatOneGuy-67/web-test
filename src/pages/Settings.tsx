@@ -1,4 +1,3 @@
-import { openInAboutBlank as openAboutBlank } from '@/lib/scramjet';
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -372,23 +371,22 @@ const SettingsPage = () => {
                 </div>
 
                 <div className="border-t border-border pt-4 space-y-3">
-                  <h3 className="text-sm font-medium text-muted-foreground">About:Blank launcher</h3>
+                  <h3 className="text-sm font-medium text-muted-foreground">Open homepage</h3>
                   <button
                     onClick={() => {
                       const homeUrl = new URL(
                         import.meta.env.BASE_URL,
                         window.location.origin
                       ).href;
-                    
+
                       window.open(homeUrl, '_blank', 'noopener,noreferrer');
                     }}
                     className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-primary/15 border border-primary/40 text-primary hover:bg-primary/25 transition-colors text-sm font-medium">
                     <ExternalLink className="w-4 h-4" />
-                    Launch inside about:blank
+                    Open TOG's Web in a new tab
                   </button>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Opens TOG's Web in a new tab whose address bar reads <code className="font-mono">about:blank</code>,
-                    hiding it from history and referrer sniffers.
+                    Opens the TOG's Web homepage in a normal browser tab.
                   </p>
                 </div>
 
