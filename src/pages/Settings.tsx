@@ -373,14 +373,7 @@ const SettingsPage = () => {
                 <div className="border-t border-border pt-4 space-y-3">
                   <h3 className="text-sm font-medium text-muted-foreground">Open homepage</h3>
                   <button
-                    onClick={() => {
-                      const homeUrl = new URL(
-                        import.meta.env.BASE_URL,
-                        window.location.origin
-                      ).href;
-
-                      window.open(homeUrl, '_blank', 'noopener,noreferrer');
-                    }}
+                     onClick={() => openAboutBlank(window.location.href)}
                     className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-primary/15 border border-primary/40 text-primary hover:bg-primary/25 transition-colors text-sm font-medium">
                     <ExternalLink className="w-4 h-4" />
                     Open TOG's Web in a new tab
