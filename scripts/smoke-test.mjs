@@ -36,6 +36,19 @@ try {
   await page.waitForSelector('#root *', { timeout: 30_000 });
   record('react renders', true);
 
+  // Screen Share is a dedicated route and is also available from the Hub.
+  const screenShareUrl = new URL('screenshare', SITE).href;
+  const screenShareResponse = await page.goto(screenShareUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: 60_000,
+  });
+  record('Screen Share route responds', screenShareResponse?.status() === 200, `HTTP ${screenShareResponse?.status()}`);
+  await page.getByRole('heading', { name: 'Share your screen' }).waitFor({ timeout: 20_000 });
+  record('Screen Share page renders', true);
+  record('Public Lives panel renders', await page.getByRole('heading', { name: 'Public Lives' }).count() === 1);
+  record('Live Chat panel renders', await page.getByRole('heading', { name: 'Live Chat' }).count() === 1);
+  await page.goto(SITE, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+
   // 2. Runtime files under the deployed base path
   for (const file of ['sw.js', 'scramjet/scramjet.all.js', 'scramjet/scramjet.wasm.wasm', 'epoxy/index.mjs', 'baremux/worker.js']) {
     const status = await head(SITE + file);
