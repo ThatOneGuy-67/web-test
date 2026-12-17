@@ -9,7 +9,7 @@ import {
   get, limitToLast, onChildAdded, onChildRemoved, onDisconnect, onValue,
   orderByChild, push, query, ref, remove, runTransaction, set, update, type OnDisconnect, type Unsubscribe,
 } from "firebase/database";
-import { CHAT_CONFIGURED, db, ensureChatGuest } from "@/lib/chatDb";
+import { SCREEN_SHARE_CONFIGURED, screenShareDb, ensureScreenShareGuest } from "@/lib/screenShareFirebase";
 
 type SessionMode = "host" | "viewer";
 type CaptureState = "idle" | "starting" | "sharing" | "joining" | "connected" | "error";
@@ -80,11 +80,11 @@ const getErrorMessage = (cause: unknown, phoneShare = false) => {
   return message || "Something went wrong. Check your Firebase setup and try again.";
 };
 
-const getScreenShareServices = () => ({ database: db });
+const getScreenShareServices = () => ({ database: screenShareDb });
 
 const getSignedInUser = async () => ({
-  database: db,
-  user: await ensureChatGuest(),
+  database: screenShareDb,
+  user: await ensureScreenShareGuest(),
 });
 
 interface ScreenShareProps {
@@ -189,7 +189,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     });
     disconnectsRef.current = [];
 
-    if (previousMode && previousCode && CHAT_CONFIGURED) {
+    if (previousMode && previousCode && SCREEN_SHARE_CONFIGURED) {
       try {
         const { database } = getScreenShareServices();
         if (previousMode === "host") {
@@ -231,7 +231,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
   }, []);
 
   useEffect(() => {
-    if (!CHAT_CONFIGURED) return;
+    if (!SCREEN_SHARE_CONFIGURED) return;
     let mounted = true;
     let unsubscribe: Unsubscribe | undefined;
     void getSignedInUser().then(({ database }) => {
@@ -822,7 +822,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
           </div>
         )}
 
-        {!CHAT_CONFIGURED && (
+        {!SCREEN_SHARE_CONFIGURED && (
           <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm">
             <AlertCircle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
             <div>
@@ -1002,7 +1002,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
                     <input type="checkbox" checked={listPublicly} onChange={(event) => setListPublicly(event.target.checked)} className="accent-primary" />
                     Show my stream in Public Lives
                   </label>
-                  <button onClick={() => void startHosting()} disabled={busy || !CHAT_CONFIGURED || !canCaptureScreen} className="w-full inline-flex justify-center items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                  <button onClick={() => void startHosting()} disabled={busy || !SCREEN_SHARE_CONFIGURED || !canCaptureScreen} className="w-full inline-flex justify-center items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
                     <MonitorUp className="w-4 h-4" /> {busy && state === "starting" ? "Starting…" : "Start sharing"}
                   </button>
                 </div>
@@ -1017,7 +1017,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
                     autoComplete="off"
                     className="w-full rounded-lg border border-border bg-background/60 px-3 py-2.5 text-center font-mono tracking-[0.2em] outline-none focus:ring-2 focus:ring-primary/40"
                   />
-                  <button onClick={() => void joinRoom()} disabled={busy || !CHAT_CONFIGURED} className="mt-2 w-full inline-flex justify-center items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold hover:bg-secondary/50 disabled:opacity-50">
+                  <button onClick={() => void joinRoom()} disabled={busy || !SCREEN_SHARE_CONFIGURED} className="mt-2 w-full inline-flex justify-center items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold hover:bg-secondary/50 disabled:opacity-50">
                     <Users className="w-4 h-4" /> {busy && state === "joining" ? "Joining…" : "Join room"}
                   </button>
                 </div>
