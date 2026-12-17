@@ -6,6 +6,7 @@ import ChatPage from './pages/ChatPage';
 import MoviesPage from './pages/MoviesPage';
 import MusicPage from './pages/MusicPage';
 import AIPage from './pages/AIPage';
+import ScreenShare from '@/pages/ScreenShare';
 
 import { HUB_NAV_ITEMS, type HubViewId } from '@/lib/hubNav';
 import { supabase } from '@/integrations/supabase/client';
@@ -95,6 +96,7 @@ const HubShell = ({ pinnedIds, onSearch, onOpen, onOpenApps, onOpenSettings, sea
           {view === 'music'  && <MusicPage />}
         </>}
         {view === 'ai'     && <AIPage />}
+        {view === 'screen-share' && <ScreenShare mode="share" onBack={() => setView('home')} />}
       </div>
     </div>
   );
