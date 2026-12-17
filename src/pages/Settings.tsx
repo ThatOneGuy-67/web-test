@@ -1,3 +1,4 @@
+import { openInAboutBlank as openAboutBlank } from '@/lib/scramjet';
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
