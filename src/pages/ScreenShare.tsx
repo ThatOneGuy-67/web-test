@@ -269,13 +269,10 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
   }, [remoteStream]);
 
   useEffect(() => () => {
-    unsubscribersRef.current.forEach((unsubscribe) => unsubscribe());
-    localStreamRef.current?.getTracks().forEach((track) => track.stop());
-    hostPeersRef.current.forEach((peer) => peer.close());
-    viewerPeerRef.current?.close();
-    // Firebase onDisconnect handlers remove the room or viewer membership if
-    // the tab closes or loses its connection unexpectedly.
-  }, []);
+    // Leaving the Screen Share page closes the local stream and its Firebase
+    // room. onDisconnect remains the fallback for browser/network crashes.
+    void stopSession("Screen Share page closed.");
+  }, [stopSession]);
 
   const startHosting = useCallback(async () => {
     setBusy(true);
