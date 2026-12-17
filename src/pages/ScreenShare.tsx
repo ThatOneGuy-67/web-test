@@ -523,17 +523,27 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
         throw new Error("That room is no longer available. Ask the host for a new invite.");
       }
 
-      // Each room has 30 individual seat records. A Firebase transaction
-      // atomically claims one open seat so simultaneous joins cannot take
-      // the same spot or push the room above 30 people.
-      let claimedSeatId = "";
+      // Read the available seats once, then claim one atomically. A transaction
+      // can initially receive null from the local cache even after get() has
+      // returned the server snapshot, so allow null only for seats confirmed
+      // as open by the snapshot. The server re-runs the transaction against
+      // its current value before committing, preventing two viewers sharing a seat.
+      const openSeatIds: string[] = [];
       for (let seat = 1; seat < MAX_ROOM_PARTICIPANTS; seat += 1) {
         const seatId = "seat" + String(seat).padStart(2, "0");
-        if (seatsSnapshot.child(seatId).val() !== "open") continue;
+        if (seatsSnapshot.child(seatId).val() === "open") openSeatIds.push(seatId);
+      }
+
+      if (openSeatIds.length === 0) {
+        throw new Error("That live room is full. A room can have up to 30 people, including the host.");
+      }
+
+      let claimedSeatId = "";
+      for (const seatId of openSeatIds) {
         const seatRef = ref(database, "screenShareRooms/" + code + "/seats/" + seatId);
         const result = await runTransaction(
           seatRef,
-          (current) => current === "open" ? user.uid : undefined,
+          (current) => (current === "open" || current === null) ? user.uid : undefined,
           { applyLocally: false },
         );
         if (result.committed && result.snapshot.val() === user.uid) {
@@ -543,7 +553,9 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       }
 
       if (!claimedSeatId) {
-        throw new Error("That live room is full. A room can have up to 30 people, including the host.");
+        throw new Error(
+          "Firebase found open seats but could not reserve one. This is a database permission or seat-data issue, not a full room. Check the screenShareRooms seat rules.",
+        );
       }
 
       try {
@@ -644,7 +656,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     } catch (cause) {
       const rawMessage = cause instanceof Error ? cause.message : String(cause);
       const displayMessage = /permission_denied|permission denied/i.test(rawMessage)
-        ? "Could not join. The room may be full (30 people maximum) or no longer available."
+        ? "Firebase denied access while joining. The room may be unavailable, or the screenShareRooms read/write rules may not allow this account to reserve a seat."
         : getErrorMessage(cause);
       await stopSession(displayMessage);
       setState("error");
