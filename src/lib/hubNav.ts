@@ -1,10 +1,10 @@
 import {
-  Home, Gamepad2, MessageCircle, Film, Music, Sparkles, Settings,
+  Home, Gamepad2, MessageCircle, Film, Music, Sparkles, Settings, MonitorPlay,
   type LucideIcon,
 } from 'lucide-react';
 
 export type HubViewId =
-  | 'home' | 'games' | 'chat' | 'movies' | 'music' | 'ai' | 'settings';
+  | 'home' | 'games' | 'chat' | 'movies' | 'music' | 'ai' | 'screen-share' | 'settings';
 
 export interface HubNavItem {
   id: HubViewId;
@@ -26,6 +26,7 @@ export const HUB_NAV_ITEMS: HubNavItem[] = [
   { id: 'movies',   label: 'Movies',   icon: Film },
   { id: 'music',    label: 'Music',    icon: Music },
   { id: 'ai',       label: 'AI',       icon: Sparkles },
+  { id: 'screen-share', label: 'Screen Share', icon: MonitorPlay },
   { id: 'settings', label: 'Settings', icon: Settings, action: 'settings' },
 ];
 
