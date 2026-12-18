@@ -1,5 +1,5 @@
 import {
-  Home, Gamepad2, MessageCircle, Film, Music, Sparkles, Settings, MonitorPlay,
+  Home, Gamepad2, MessageCircle, Film, Music, Sparkles, Settings,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -26,7 +26,6 @@ export const HUB_NAV_ITEMS: HubNavItem[] = [
   { id: 'movies',   label: 'Movies',   icon: Film },
   { id: 'music',    label: 'Music',    icon: Music },
   { id: 'ai',       label: 'AI',       icon: Sparkles },
-  { id: 'screen-share', label: 'Screen Share', icon: MonitorPlay },
   { id: 'settings', label: 'Settings', icon: Settings, action: 'settings' },
 ];
 
