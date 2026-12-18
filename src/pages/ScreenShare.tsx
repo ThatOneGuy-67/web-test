@@ -10,6 +10,7 @@ import {
   orderByChild, push, query, ref, remove, runTransaction, set, update, type OnDisconnect, type Unsubscribe,
 } from "firebase/database";
 import { SCREEN_SHARE_CONFIGURED, screenShareDb, ensureScreenShareGuest } from "@/lib/screenShareFirebase";
+import { supabase } from "@/integrations/supabase/client";
 
 type SessionMode = "host" | "viewer";
 type CaptureState = "idle" | "starting" | "sharing" | "joining" | "connected" | "error";
@@ -86,6 +87,36 @@ const getSignedInUser = async () => ({
   database: screenShareDb,
   user: await ensureScreenShareGuest(),
 });
+
+const getAccountDisplayName = async (fallbackName: string): Promise<string> => {
+  const fallback = fallbackName.trim().slice(0, 24) || "Guest";
+  try {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return fallback;
+
+    const { data: profile, error: profileError } = await (supabase as any)
+      .from("profiles")
+      .select("display_name, username")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const profileName = !profileError && typeof profile?.display_name === "string"
+      ? profile.display_name.trim()
+      : "";
+    const metadataName = typeof user.user_metadata?.display_name === "string"
+      ? user.user_metadata.display_name.trim()
+      : "";
+    const username = !profileError && typeof profile?.username === "string"
+      ? profile.username.trim()
+      : "";
+    const emailName = user.email?.split("@")[0]?.trim() || "";
+
+    // Firebase's current Public Lives rules cap hostName at 24 characters.
+    return (profileName || metadataName || username || emailName || fallback).slice(0, 24);
+  } catch {
+    return fallback;
+  }
+};
 
 interface ScreenShareProps {
   mode?: "share" | "phone";
@@ -358,7 +389,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       // Publish a minimal directory card only when the host opts in.
       const publicRoomRef = ref(database, "screenSharePublicRooms/" + createdCode);
       if (listPublicly) {
-        const hostName = chatName.trim().slice(0, 24) || "Guest";
+        const hostName = await getAccountDisplayName(chatName);
         await set(publicRoomRef, {
           hostUid: user.uid,
           title: hostName + "'s live screen",
