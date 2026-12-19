@@ -296,7 +296,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
   const qualityLoopsRef = useRef<Map<string, () => void>>(new Map());
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectingRef = useRef(false);
-  const joinRoomRef = useRef<((code: string) => Promise<void>) | null>(null);
+  const joinRoomRef = useRef<((code: string, isReconnect?: boolean) => Promise<void>) | null>(null);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
@@ -715,7 +715,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     }
   }, [stopSession, isPhoneShare, listPublicly, chatName, preferRelay]);
 
-  const joinRoom = useCallback(async (requestedCode = joinCode) => {
+  const joinRoom = useCallback(async (requestedCode = joinCode, isReconnect = false) => {
     const code = requestedCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (code.length !== 8) {
       setError("Enter the 8-character room code.");
@@ -724,9 +724,9 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
 
     setBusy(true);
     setError("");
-    setConnectionNotice(null);
+    setConnectionNotice(isReconnect ? "reconnecting" : null);
     reconnectingRef.current = false;
-    setState("joining");
+    setState(isReconnect ? "reconnecting" : "joining");
 
     try {
       const { database, user } = await getSignedInUser();
@@ -829,7 +829,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
             await stopSession();
             setConnectionNotice("reconnecting");
             await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
-            await joinRoomRef.current?.(code);
+            await joinRoomRef.current?.(code, true);
           } catch (reconnectError) {
             console.warn("Screen Share reconnect attempt failed:", reconnectError);
             setError("The connection dropped. Trying to reconnect…");
@@ -934,7 +934,17 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
         ? "Firebase denied access while joining. The room may be unavailable, or the screenShareRooms read/write rules may not allow this account to reserve a seat."
         : getErrorMessage(cause);
       await stopSession(displayMessage);
-      setState("error");
+      if (isReconnect) {
+        setError("The connection is still unavailable. Reconnecting…");
+        setConnectionNotice("reconnecting");
+        setState("reconnecting");
+        reconnectTimerRef.current = window.setTimeout(() => {
+          reconnectTimerRef.current = null;
+          void joinRoomRef.current?.(code, true);
+        }, 5_000);
+      } else {
+        setState("error");
+      }
     } finally {
       setBusy(false);
     }
