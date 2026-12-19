@@ -927,7 +927,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
         }
       }));
 
-      setState("joining");
+      setState(isReconnect ? "reconnecting" : "joining");
     } catch (cause) {
       const rawMessage = cause instanceof Error ? cause.message : String(cause);
       const displayMessage = /permission_denied|permission denied/i.test(rawMessage)
