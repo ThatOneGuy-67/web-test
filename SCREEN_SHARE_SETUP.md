@@ -56,7 +56,25 @@ The seats are claimed with Realtime Database transactions. No `numChildren()` ru
 - Chat profanity masking is a basic client-side filter, not full moderation; keep your existing moderation tools and database rules in place.
 - Screen capture uses a 720p / 24–30 FPS target where the browser allows it. A viewer still gets a separate WebRTC connection, so the host's upload bandwidth can become the bottleneck with many viewers.
 - This is browser-to-browser sharing, not an AirPlay receiver. iPhone system audio is not captured by the browser screen-capture path.
-- A TURN relay or SFU can improve connectivity and scaling later. The current direct WebRTC implementation uses public STUN servers only.
+- Each viewer still receives a separate host-to-viewer WebRTC stream. The sender now adapts bitrate, frame rate and resolution to measured network conditions, but the host upload remains the limit when many people watch at once.
+- Direct ICE/STUN is tried by default. For school or restrictive Wi-Fi, configure the Metered TURN relay below. TURN improves the chance of connecting through firewalls; it cannot make a slow school internet connection fast, and relaying may add some latency.
+
+## Enable TURN relay for restrictive networks
+
+The app can fetch TURN ICE servers at connection time from Metered. Metered currently documents a free Open Relay allowance of 20 GB of relayed traffic per month and support for TURN over UDP, TCP and TLS on ports 80/443. TURN is most useful when school Wi-Fi blocks direct peer-to-peer media or UDP. It does not guarantee lower ping; its primary benefit is providing a media route through restrictive networks.
+
+1. Create a free Metered account at https://dashboard.metered.ca/.
+2. Open TURN Server & SFU → Credentials and create a TURN credential.
+3. On that credential, choose Get credential → Show API Key.
+4. Copy your Metered app domain from Developers (for example, yourappname.metered.live) and the API key for that one credential.
+5. In GitHub, open Settings → Secrets and variables → Actions → Variables and add:
+   - VITE_SCREEN_MIRROR_TURN_DOMAIN = your Metered app domain, without a path.
+   - VITE_SCREEN_MIRROR_TURN_API_KEY = the per-credential API key.
+6. Redeploy from Actions → Deploy Vite site to GitHub Pages → Run workflow, or push a new commit.
+
+Metered documents the per-credential API key as safe for browser-side use because it only accesses that single TURN credential. Do not put a Metered account-wide Secret key in a VITE_ variable. If the TURN API cannot be reached, Screen Share falls back to direct STUN and logs a warning in the browser console.
+
+To verify the credential, use https://www.metered.ca/turn-server-testing and test it on the same school network that was causing problems.
 
 
 Screen Share uses its own Firebase project, separate from Web Chat. Add these GitHub Actions repository variables: `VITE_SCREEN_MIRROR_FIREBASE_API_KEY`, `VITE_SCREEN_MIRROR_FIREBASE_AUTH_DOMAIN`, `VITE_SCREEN_MIRROR_FIREBASE_DATABASE_URL`, `VITE_SCREEN_MIRROR_FIREBASE_PROJECT_ID`, and `VITE_SCREEN_MIRROR_FIREBASE_APP_ID`. The Pages workflow passes these values into the production build.
