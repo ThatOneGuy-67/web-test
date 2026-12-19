@@ -40,6 +40,20 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Check optional Metered TURN configuration
+        env:
+          TURN_DOMAIN: ${{ secrets.VITE_SCREEN_MIRROR_TURN_DOMAIN || vars.VITE_SCREEN_MIRROR_TURN_DOMAIN }}
+          TURN_API_KEY: ${{ secrets.VITE_SCREEN_MIRROR_TURN_API_KEY || vars.VITE_SCREEN_MIRROR_TURN_API_KEY }}
+        run: |
+          if [ -n "$TURN_DOMAIN" ] && [ -n "$TURN_API_KEY" ]; then
+            echo "Metered TURN configuration detected."
+          else
+            echo "::warning::Metered TURN configuration is incomplete; the relay checkbox will remain disabled."
+            [ -n "$TURN_DOMAIN" ] && echo "TURN domain: present" || echo "TURN domain: missing"
+            [ -n "$TURN_API_KEY" ] && echo "TURN API key: present" || echo "TURN API key: missing"
+          fi
+
+
       - name: Build
         env:
           VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH }}
@@ -57,8 +71,8 @@ jobs:
           VITE_SCREEN_MIRROR_FIREBASE_DATABASE_URL: ${{ vars.VITE_SCREEN_MIRROR_FIREBASE_DATABASE_URL }}
           VITE_SCREEN_MIRROR_FIREBASE_PROJECT_ID: ${{ vars.VITE_SCREEN_MIRROR_FIREBASE_PROJECT_ID }}
           VITE_SCREEN_MIRROR_FIREBASE_APP_ID: ${{ vars.VITE_SCREEN_MIRROR_FIREBASE_APP_ID }}
-          VITE_SCREEN_MIRROR_TURN_DOMAIN: ${{ secrets.VITE_SCREEN_MIRROR_TURN_DOMAIN }}
-          VITE_SCREEN_MIRROR_TURN_API_KEY: ${{ secrets.VITE_SCREEN_MIRROR_TURN_API_KEY }}
+          VITE_SCREEN_MIRROR_TURN_DOMAIN: ${{ secrets.VITE_SCREEN_MIRROR_TURN_DOMAIN || vars.VITE_SCREEN_MIRROR_TURN_DOMAIN }}
+          VITE_SCREEN_MIRROR_TURN_API_KEY: ${{ secrets.VITE_SCREEN_MIRROR_TURN_API_KEY || vars.VITE_SCREEN_MIRROR_TURN_API_KEY }}
           VITE_WISP_URL: ${{ vars.VITE_WISP_URL }}
           VITE_PROXY_URL: ${{ vars.VITE_PROXY_URL }}
           VITE_ASSET_ORIGIN: ${{ vars.VITE_ASSET_ORIGIN }}
