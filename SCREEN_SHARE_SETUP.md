@@ -68,7 +68,7 @@ The app can fetch TURN ICE servers at connection time from Metered. Metered curr
 2. Open TURN Server & SFU → Credentials and create a TURN credential.
 3. On that credential, choose Get credential → Show API Key.
 4. Copy your Metered app domain from Developers (for example, yourappname.metered.live) and the API key for that one credential.
-5. In GitHub, open Settings → Secrets and variables → Actions → Variables and add:
+5. In GitHub, open Settings → Secrets and variables → Actions and add these as **repository secrets** (recommended) or repository variables:
    - VITE_SCREEN_MIRROR_TURN_DOMAIN = your Metered app domain, without a path.
    - VITE_SCREEN_MIRROR_TURN_API_KEY = the per-credential API key.
 6. Redeploy from Actions → Deploy Vite site to GitHub Pages → Run workflow, or push a new commit.
