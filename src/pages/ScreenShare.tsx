@@ -13,7 +13,7 @@ import { SCREEN_SHARE_CONFIGURED, screenShareDb, ensureScreenShareGuest } from "
 import { supabase } from "@/integrations/supabase/client";
 
 type SessionMode = "host" | "viewer";
-type CaptureState = "idle" | "starting" | "sharing" | "joining" | "connected" | "error";
+type CaptureState = "idle" | "starting" | "sharing" | "joining" | "connected" | "reconnecting" | "ended" | "error";
 type ChatMessage = {
   id: string;
   uid: string;
@@ -43,13 +43,163 @@ const formatElapsed = (totalSeconds: number) => {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 };
 
-const ICE_CONFIG: RTCConfiguration = {
-  iceServers: [
+const screenShareEnv = import.meta.env as Record<string, string | undefined>;
+const METERED_TURN_DOMAIN = (screenShareEnv.VITE_SCREEN_MIRROR_TURN_DOMAIN ?? "").trim();
+const METERED_TURN_API_KEY = (screenShareEnv.VITE_SCREEN_MIRROR_TURN_API_KEY ?? "").trim();
+const TURN_RELAY_CONFIGURED = Boolean(METERED_TURN_DOMAIN && METERED_TURN_API_KEY);
+
+let cachedTurnServers: RTCIceServer[] | null = null;
+let turnServersExpireAt = 0;
+
+async function getIceConfiguration(): Promise<RTCConfiguration> {
+  const iceServers: RTCIceServer[] = [
+    { urls: "stun:stun.cloudflare.com:3478" },
     { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ],
-  iceCandidatePoolSize: 4,
-};
+  ];
+
+  if (TURN_RELAY_CONFIGURED) {
+    try {
+      if (!cachedTurnServers || Date.now() >= turnServersExpireAt) {
+        const domain = METERED_TURN_DOMAIN
+          .replace(/^https?:\/\//i, "")
+          .replace(/\/$/, "");
+        const response = await fetch(
+          "https://" + domain + "/api/v1/turn/credentials?apiKey=" + encodeURIComponent(METERED_TURN_API_KEY),
+          { cache: "no-store" },
+        );
+        if (!response.ok) throw new Error("TURN credential request failed (" + response.status + ").");
+        const result: unknown = await response.json();
+        if (!Array.isArray(result) || result.length === 0) {
+          throw new Error("The TURN service returned no ICE servers.");
+        }
+        cachedTurnServers = result as RTCIceServer[];
+        // Refresh the credential response before it can become stale.
+        turnServersExpireAt = Date.now() + 5 * 60 * 1000;
+      }
+      iceServers.push(...cachedTurnServers);
+    } catch (turnError) {
+      // Keep direct STUN connectivity as a fallback if the relay API is down.
+      console.warn("Screen Share TURN setup failed; using direct ICE:", turnError);
+    }
+  }
+
+  return {
+    iceServers,
+    iceCandidatePoolSize: 2,
+    bundlePolicy: "max-bundle",
+  };
+}
+
+const VIDEO_QUALITY_PRESETS = [
+  { maxBitrate: 1_500_000, maxFramerate: 30, scaleResolutionDownBy: 1 },
+  { maxBitrate: 950_000, maxFramerate: 24, scaleResolutionDownBy: 1 },
+  { maxBitrate: 650_000, maxFramerate: 20, scaleResolutionDownBy: 1.25 },
+  { maxBitrate: 420_000, maxFramerate: 18, scaleResolutionDownBy: 1.5 },
+  { maxBitrate: 260_000, maxFramerate: 15, scaleResolutionDownBy: 2 },
+] as const;
+
+async function startAdaptiveVideoQuality(
+  peer: RTCPeerConnection,
+  sender: RTCRtpSender,
+): Promise<() => void> {
+  let qualityLevel = 1;
+  let stableSamples = 0;
+  let readingStats = false;
+
+  const applyPreset = async (level: number) => {
+    try {
+      const parameters = sender.getParameters();
+      if (!parameters.encodings?.length) return;
+      const preset = VIDEO_QUALITY_PRESETS[level];
+      parameters.encodings[0] = {
+        ...parameters.encodings[0],
+        maxBitrate: preset.maxBitrate,
+        maxFramerate: preset.maxFramerate,
+        scaleResolutionDownBy: preset.scaleResolutionDownBy,
+      };
+      (parameters as RTCRtpSendParameters & { degradationPreference?: "balanced" }).degradationPreference = "balanced";
+      await sender.setParameters(parameters);
+    } catch (qualityError) {
+      // Some browsers do not implement every sender tuning parameter.
+      console.debug("Screen Share quality adjustment was not supported:", qualityError);
+    }
+  };
+
+  await applyPreset(qualityLevel);
+
+  const timer = window.setInterval(async () => {
+    if (readingStats || peer.connectionState === "closed") return;
+    readingStats = true;
+    try {
+      const stats = await peer.getStats();
+      let selectedPair: {
+        availableOutgoingBitrate?: number;
+        currentRoundTripTime?: number;
+      } | null = null;
+      let packetLoss = 0;
+
+      stats.forEach((rawReport) => {
+        const report = rawReport as RTCStats & {
+          state?: string;
+          selected?: boolean;
+          nominated?: boolean;
+          availableOutgoingBitrate?: number;
+          currentRoundTripTime?: number;
+          fractionLost?: number;
+        };
+        if (
+          report.type === "candidate-pair" &&
+          report.state === "succeeded" &&
+          (report.selected === true || report.nominated === true)
+        ) {
+          selectedPair = report;
+        }
+        if (report.type === "remote-inbound-rtp" && typeof report.fractionLost === "number") {
+          packetLoss = Math.max(packetLoss, report.fractionLost);
+        }
+      });
+
+      const available = selectedPair?.availableOutgoingBitrate;
+      const roundTrip = selectedPair?.currentRoundTripTime;
+      if (typeof available !== "number") return;
+
+      const preset = VIDEO_QUALITY_PRESETS[qualityLevel];
+      const veryPoor = available < 350_000 || (roundTrip ?? 0) > 0.95 || packetLoss > 0.18;
+      const poor = available < Math.max(500_000, preset.maxBitrate * 0.9) ||
+        (roundTrip ?? 0) > 0.6 || packetLoss > 0.08;
+
+      if (veryPoor || poor) {
+        stableSamples = 0;
+        const drop = veryPoor ? 2 : 1;
+        const nextLevel = Math.min(VIDEO_QUALITY_PRESETS.length - 1, qualityLevel + drop);
+        if (nextLevel !== qualityLevel) {
+          qualityLevel = nextLevel;
+          await applyPreset(qualityLevel);
+        }
+      } else if (
+        available > preset.maxBitrate * 1.7 &&
+        (roundTrip === undefined || roundTrip < 0.35) &&
+        packetLoss < 0.03
+      ) {
+        stableSamples += 1;
+        // Upgrade slowly so a variable Wi-Fi link does not oscillate.
+        if (stableSamples >= 4 && qualityLevel > 0) {
+          qualityLevel -= 1;
+          stableSamples = 0;
+          await applyPreset(qualityLevel);
+        }
+      } else {
+        stableSamples = 0;
+      }
+    } catch (statsError) {
+      console.debug("Screen Share network stats unavailable:", statsError);
+    } finally {
+      readingStats = false;
+    }
+  }, 4_000);
+
+  return () => window.clearInterval(timer);
+}
 
 const makeRoomCode = () => {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -138,10 +288,15 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
   const userIdRef = useRef("");
   const seatIdRef = useRef("");
   const publicRoomPublishedRef = useRef(false);
+  const qualityLoopsRef = useRef<Map<string, () => void>>(new Map());
+  const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectingRef = useRef(false);
+  const joinRoomRef = useRef<((code: string) => Promise<void>) | null>(null);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [state, setState] = useState<CaptureState>("idle");
+  const [connectionNotice, setConnectionNotice] = useState<"reconnecting" | "ended" | null>(null);
   const [role, setRole] = useState<SessionMode | null>(null);
   const [roomCode, setRoomCode] = useState("");
   const [joinCode, setJoinCode] = useState("");
@@ -202,6 +357,14 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     modeRef.current = null;
     roomCodeRef.current = "";
     seatIdRef.current = "";
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    reconnectingRef.current = false;
+    qualityLoopsRef.current.forEach((stopQualityLoop) => stopQualityLoop());
+    qualityLoopsRef.current.clear();
+    setConnectionNotice(null);
 
     unsubscribersRef.current.forEach((unsubscribe) => unsubscribe());
     unsubscribersRef.current = [];
@@ -334,13 +497,17 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
         ? { video: true, audio: false }
         : {
             video: {
-              width: { ideal: 1280, max: 1920 },
-              height: { ideal: 720, max: 1080 },
+              width: { ideal: 1280, max: 1600 },
+              height: { ideal: 720, max: 900 },
               frameRate: { ideal: 24, max: 30 },
             },
             audio: true,
           };
       capturedStream = await navigator.mediaDevices.getDisplayMedia(captureOptions);
+      const capturedVideoTrack = capturedStream.getVideoTracks()[0];
+      if (capturedVideoTrack) {
+        try { capturedVideoTrack.contentHint = "detail"; } catch { /* Not supported by every capture source. */ }
+      }
       const { database, user } = await getSignedInUser();
       if (!capturedStream.getVideoTracks().length) {
         throw new Error("The browser did not provide a video track.");
@@ -422,18 +589,17 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       const createPeerForViewer = async (viewerUid: string) => {
         if (hostPeersRef.current.has(viewerUid) || !localStreamRef.current) return;
 
-        const peer = new RTCPeerConnection(ICE_CONFIG);
+        const outgoingStream = localStreamRef.current;
+        if (!outgoingStream) return;
+        const peer = new RTCPeerConnection(await getIceConfiguration());
         hostPeersRef.current.set(viewerUid, peer);
-        localStreamRef.current.getTracks().forEach((track) => {
-          const sender = peer.addTrack(track, localStreamRef.current as MediaStream);
+        for (const track of outgoingStream.getTracks()) {
+          const sender = peer.addTrack(track, outgoingStream);
           if (track.kind === "video") {
-            const parameters = sender.getParameters();
-            parameters.encodings = parameters.encodings?.length ? parameters.encodings : [{}];
-            parameters.encodings[0].maxBitrate = 1_500_000;
-            parameters.encodings[0].maxFramerate = 30;
-            void sender.setParameters(parameters).catch(() => undefined);
+            const stopQualityLoop = await startAdaptiveVideoQuality(peer, sender);
+            qualityLoopsRef.current.set(viewerUid, stopQualityLoop);
           }
-        });
+        }
 
         const viewerCandidates: RTCIceCandidateInit[] = [];
         const addViewerCandidate = async (candidate: RTCIceCandidateInit) => {
@@ -501,6 +667,8 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       rememberUnsubscribe(onChildRemoved(participantsRef, (snapshot) => {
         const viewerUid = snapshot.key;
         if (!viewerUid || viewerUid === user.uid) return;
+        qualityLoopsRef.current.get(viewerUid)?.();
+        qualityLoopsRef.current.delete(viewerUid);
         const peer = hostPeersRef.current.get(viewerUid);
         peer?.close();
         hostPeersRef.current.delete(viewerUid);
@@ -542,6 +710,8 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
 
     setBusy(true);
     setError("");
+    setConnectionNotice(null);
+    reconnectingRef.current = false;
     setState("joining");
 
     try {
@@ -618,8 +788,58 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       await seatDisconnect.remove();
       disconnectsRef.current.push(seatDisconnect);
 
-      const peer = new RTCPeerConnection(ICE_CONFIG);
+      const peer = new RTCPeerConnection(await getIceConfiguration());
       viewerPeerRef.current = peer;
+
+      const scheduleViewerReconnect = () => {
+        setConnectionNotice("reconnecting");
+        setState("reconnecting");
+        if (reconnectTimerRef.current !== null || reconnectingRef.current) return;
+
+        const delay = peer.connectionState === "failed" ? 2_500 : 8_000;
+        reconnectTimerRef.current = window.setTimeout(async () => {
+          reconnectTimerRef.current = null;
+          if (peer.connectionState === "connected" || peer.connectionState === "closed" || reconnectingRef.current) return;
+          reconnectingRef.current = true;
+          try {
+            const latestRoom = await get(roomRef);
+            if (!latestRoom.exists() || latestRoom.child("status").val() !== "open") {
+              await stopSession();
+              setError("The host ended this screen share.");
+              setConnectionNotice("ended");
+              setState("ended");
+              return;
+            }
+
+            // Recreate the viewer peer and signaling state while keeping the room code.
+            await stopSession();
+            setConnectionNotice("reconnecting");
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
+            await joinRoomRef.current?.(code);
+          } catch (reconnectError) {
+            console.warn("Screen Share reconnect attempt failed:", reconnectError);
+            setError("The connection dropped. Trying to reconnect…");
+            setConnectionNotice("reconnecting");
+            setState("reconnecting");
+          } finally {
+            reconnectingRef.current = false;
+          }
+        }, delay);
+      };
+
+      peer.onconnectionstatechange = () => {
+        if (peer.connectionState === "connected") {
+          if (reconnectTimerRef.current !== null) {
+            window.clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+          }
+          reconnectingRef.current = false;
+          setConnectionNotice(null);
+          setState("connected");
+        } else if (peer.connectionState === "disconnected" || peer.connectionState === "failed") {
+          scheduleViewerReconnect();
+        }
+      };
 
       const hostCandidates: RTCIceCandidateInit[] = [];
       const addHostCandidate = async (candidate: RTCIceCandidateInit) => {
@@ -632,7 +852,13 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
 
       peer.ontrack = (event) => {
         const incoming = event.streams[0] ?? new MediaStream([event.track]);
+        if (event.track.kind === "video") {
+          try {
+            (event.receiver as RTCRtpReceiver & { playoutDelayHint?: number }).playoutDelayHint = 0.1;
+          } catch { /* Optional low-latency hint; browser may ignore it. */ }
+        }
         setRemoteStream(incoming);
+        setConnectionNotice(null);
         setState("connected");
       };
 
@@ -679,7 +905,11 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
 
       rememberUnsubscribe(onValue(roomRef, (snapshot) => {
         if (!snapshot.exists() || snapshot.child("status").val() !== "open") {
-          void stopSession("The host ended this screen-share room.");
+          void stopSession().then(() => {
+            setError("The host ended this screen share.");
+            setConnectionNotice("ended");
+            setState("ended");
+          });
         }
       }));
 
@@ -695,6 +925,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       setBusy(false);
     }
   }, [joinCode, stopSession]);
+  joinRoomRef.current = joinRoom;
 
   const copyInvite = async () => {
     try {
@@ -826,10 +1057,18 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
             <ArrowLeft className="w-4 h-4" /> Back to TOG's Web
           </button>
           <div className="flex items-center gap-2 rounded-full border border-border/60 bg-background/40 px-3 py-1.5 text-xs text-muted-foreground">
-            <span className={"w-1.5 h-1.5 rounded-full " + (active ? "bg-emerald-400" : "bg-muted-foreground/50")} />
-            {active
-              ? (isHost ? "You are sharing" : "Watching live")
-              : "Screen Share"}
+            <span className={"w-1.5 h-1.5 rounded-full " + (
+              connectionNotice === "ended" ? "bg-muted-foreground/50" :
+              connectionNotice === "reconnecting" ? "bg-amber-400 animate-pulse" :
+              active ? "bg-emerald-400" : "bg-muted-foreground/50"
+            )} />
+            {connectionNotice === "ended"
+              ? "Stream ended"
+              : connectionNotice === "reconnecting"
+                ? "Reconnecting…"
+                : active
+                  ? (isHost ? "You are sharing" : "Watching live")
+                  : "Screen Share"}
           </div>
         </header>
 
@@ -863,6 +1102,12 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
           </div>
         )}
 
+        {SCREEN_SHARE_CONFIGURED && !TURN_RELAY_CONFIGURED && (
+          <div className="mb-5 rounded-xl border border-amber-400/25 bg-amber-400/5 px-4 py-3 text-xs text-muted-foreground">
+            Direct WebRTC mode is active. School and restricted networks may need a TURN relay; add the Metered TURN variables from <strong className="text-foreground">SCREEN_SHARE_SETUP.md</strong> to enable relay connections.
+          </div>
+        )}
+
         {!SCREEN_SHARE_CONFIGURED && (
           <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm">
             <AlertCircle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
@@ -884,7 +1129,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
               </div>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className={"w-2 h-2 rounded-full " + (state === "sharing" || state === "connected" ? "bg-emerald-400" : "bg-muted-foreground/50")} />
-                {state === "sharing" ? "Sharing" : state === "connected" ? "Connected" : state === "joining" ? "Connecting…" : "Not connected"}
+                {state === "sharing" ? "Sharing" : state === "connected" ? "Connected" : state === "joining" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "ended" ? "Stream ended" : "Not connected"}
               </div>
             </div>
 
@@ -906,9 +1151,13 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
                     <MonitorUp className="w-8 h-8 text-muted-foreground" />
                   </div>
                   <p className="text-sm font-medium text-white/85">
-                    {role === "viewer"
-                      ? "Waiting for the host's screen…"
-                      : "Your preview will appear here"}
+                    {connectionNotice === "ended"
+                      ? "This stream has ended."
+                      : connectionNotice === "reconnecting"
+                        ? "Reconnecting to the host…"
+                        : role === "viewer"
+                          ? "Waiting for the host's screen…"
+                          : "Your preview will appear here"}
                   </p>
                   <p className="text-xs text-white/45 mt-1">
                     Start sharing from this device or join a room with an 8-character code.
