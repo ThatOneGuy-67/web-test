@@ -33,10 +33,23 @@ try {
   // 1. App shell
   const res = await page.goto(SITE, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   record('app shell responds', res?.status() === 200, `HTTP ${res?.status()}`);
-  await page.waitForSelector('#root *', { timeout: 30_000 });
+  const waitForVisibleAppContent = () => page.waitForFunction(() => {
+    const root = document.querySelector('#root');
+    if (!root) return false;
+
+    return Array.from(root.querySelectorAll('main, header, h1, h2, section, input, button'))
+      .some(element => {
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 &&
+          style.display !== 'none' && style.visibility !== 'hidden';
+      });
+  }, { timeout: 30_000 });
+
+  await waitForVisibleAppContent();
   record('react renders', true);
 
-  // Screen Share is a dedicated route and is also available from the Hub.
+  // Screen Share must remain a direct route for invitation links; it is not a Navigate item.
   const screenShareUrl = new URL('screenshare', SITE).href;
   const screenShareResponse = await page.goto(screenShareUrl, {
     waitUntil: 'domcontentloaded',
@@ -48,6 +61,62 @@ try {
   record('Public Lives panel renders', await page.getByRole('heading', { name: 'Public Lives' }).count() === 1);
   record('Live Chat panel renders', await page.getByRole('heading', { name: 'Live Chat' }).count() === 1);
   await page.goto(SITE, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await waitForVisibleAppContent();
+
+  const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  if (supabaseUrl) {
+  // Check that the new short-link manager route is included in the deployed SPA.
+  const linksUrl = new URL('links/', SITE).href;
+  const linksResponse = await page.goto(linksUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: 60_000,
+  });
+  record('short links route responds', linksResponse?.status() === 200, `HTTP ${linksResponse?.status()}`);
+  await page.getByRole('heading', { name: 'Short Links', exact: true }).waitFor({
+    state: 'visible',
+    timeout: 30_000,
+  });
+  record('short links manager renders', true);
+
+
+  // The public redirect uses a query parameter so GitHub Pages always serves
+  // the real index.html instead of returning a 404 for a dynamic /go/:code path.
+  const redirectUrl = new URL(SITE);
+  redirectUrl.searchParams.set('go', 'invalid123');
+  const redirectResponse = await page.goto(redirectUrl.href, {
+    waitUntil: 'domcontentloaded',
+    timeout: 60_000,
+  });
+  record('short-link redirect URL responds', redirectResponse?.status() === 200, `HTTP ${redirectResponse?.status()}`);
+  await page.getByRole('heading', { name: "TOG Links", exact: true }).waitFor({
+    state: 'visible',
+    timeout: 30_000,
+  });
+  record('short-link redirect page renders', true);
+
+  // Confirm the Edge Function preflight accepts the visitor headers added by
+  // the site's shared Supabase fetch wrapper.
+    const preflight = await fetch(`${supabaseUrl}/functions/v1/short-links`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: new URL(SITE).origin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'apikey, authorization, content-type, x-client-info, x-session-id, x-visitor-id',
+      },
+    });
+    const allowedHeaders = (preflight.headers.get('access-control-allow-headers') || '').toLowerCase();
+    const corsOk = preflight.ok &&
+      allowedHeaders.includes('x-visitor-id') &&
+      allowedHeaders.includes('x-session-id');
+    record('short-links CORS allows visitor headers', corsOk, `HTTP ${preflight.status}; ${allowedHeaders}`);
+
+  } else {
+    console.log('SKIP  Short Links checks — this deployment has no Supabase URL configured');
+  }
+
+  // Return to the home page for the proxy/runtime checks below.
+  await page.goto(SITE, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await waitForVisibleAppContent();
 
   // 2. Runtime files under the deployed base path
   for (const file of ['sw.js', 'scramjet/scramjet.all.js', 'scramjet/scramjet.wasm.wasm', 'epoxy/index.mjs', 'baremux/worker.js']) {
