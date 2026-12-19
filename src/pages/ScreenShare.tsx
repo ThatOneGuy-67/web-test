@@ -51,12 +51,13 @@ const TURN_RELAY_CONFIGURED = Boolean(METERED_TURN_DOMAIN && METERED_TURN_API_KE
 let cachedTurnServers: RTCIceServer[] | null = null;
 let turnServersExpireAt = 0;
 
-async function getIceConfiguration(): Promise<RTCConfiguration> {
+async function getIceConfiguration(preferRelay = false): Promise<RTCConfiguration> {
   const iceServers: RTCIceServer[] = [
     { urls: "stun:stun.cloudflare.com:3478" },
     { urls: "stun:stun.l.google.com:19302" },
   ];
 
+  let relayServerAvailable = false;
   if (TURN_RELAY_CONFIGURED) {
     try {
       if (!cachedTurnServers || Date.now() >= turnServersExpireAt) {
@@ -77,8 +78,11 @@ async function getIceConfiguration(): Promise<RTCConfiguration> {
         turnServersExpireAt = Date.now() + 5 * 60 * 1000;
       }
       iceServers.push(...cachedTurnServers);
+      relayServerAvailable = cachedTurnServers.length > 0;
     } catch (turnError) {
       // Keep direct STUN connectivity as a fallback if the relay API is down.
+      cachedTurnServers = null;
+      turnServersExpireAt = 0;
       console.warn("Screen Share TURN setup failed; using direct ICE:", turnError);
     }
   }
@@ -87,6 +91,7 @@ async function getIceConfiguration(): Promise<RTCConfiguration> {
     iceServers,
     iceCandidatePoolSize: 2,
     bundlePolicy: "max-bundle",
+    iceTransportPolicy: preferRelay && relayServerAvailable ? "relay" : "all",
   };
 }
 
@@ -303,6 +308,10 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
   const [viewerCount, setViewerCount] = useState(0);
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
   const [listPublicly, setListPublicly] = useState(false);
+  const [preferRelay, setPreferRelay] = useState(() => {
+    try { return localStorage.getItem("screen-share-prefer-relay") === "1"; }
+    catch { return false; }
+  });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -422,6 +431,11 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     setState("idle");
     setError(reason ?? "");
   }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem("screen-share-prefer-relay", preferRelay ? "1" : "0"); }
+    catch { /* Storage may be disabled in private browsing. */ }
+  }, [preferRelay]);
 
   useEffect(() => {
     const codeFromLink = new URLSearchParams(window.location.search).get("room");
@@ -591,7 +605,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
 
         const outgoingStream = localStreamRef.current;
         if (!outgoingStream) return;
-        const peer = new RTCPeerConnection(await getIceConfiguration());
+        const peer = new RTCPeerConnection(await getIceConfiguration(preferRelay));
         hostPeersRef.current.set(viewerUid, peer);
         for (const track of outgoingStream.getTracks()) {
           const sender = peer.addTrack(track, outgoingStream);
@@ -699,7 +713,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     } finally {
       setBusy(false);
     }
-  }, [stopSession, isPhoneShare, listPublicly, chatName]);
+  }, [stopSession, isPhoneShare, listPublicly, chatName, preferRelay]);
 
   const joinRoom = useCallback(async (requestedCode = joinCode) => {
     const code = requestedCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -788,7 +802,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
       await seatDisconnect.remove();
       disconnectsRef.current.push(seatDisconnect);
 
-      const peer = new RTCPeerConnection(await getIceConfiguration());
+      const peer = new RTCPeerConnection(await getIceConfiguration(preferRelay));
       viewerPeerRef.current = peer;
 
       const scheduleViewerReconnect = () => {
@@ -924,7 +938,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
     } finally {
       setBusy(false);
     }
-  }, [joinCode, stopSession]);
+  }, [joinCode, stopSession, preferRelay]);
   joinRoomRef.current = joinRoom;
 
   const copyInvite = async () => {
@@ -1282,7 +1296,21 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
                 </button>
               </div>
             ) : (
-              <div className="mt-4 grid sm:grid-cols-2 gap-3">
+              <div className="mt-4 space-y-3">
+                <label className="flex items-start gap-2 rounded-xl border border-border/60 bg-background/25 px-3 py-3 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={preferRelay}
+                    onChange={(event) => setPreferRelay(event.target.checked)}
+                    disabled={!TURN_RELAY_CONFIGURED}
+                    className="mt-0.5 accent-primary disabled:opacity-40"
+                  />
+                  <span>
+                    <strong className="text-foreground">Prefer TURN relay</strong>
+                    <span className="block mt-0.5">Try this on school Wi-Fi or networks where the stream keeps freezing. It uses a relay route and may add some latency, but can be more reliable. {!TURN_RELAY_CONFIGURED && "Configure Metered TURN first to enable this."}</span>
+                  </span>
+                </label>
+                <div className="grid sm:grid-cols-2 gap-3">
                 <div className="rounded-xl border border-border/60 bg-background/25 p-4">
                   <div className="flex items-center gap-2 mb-2 text-sm font-semibold"><MonitorUp className="w-4 h-4 text-primary" /> Start sharing</div>
                   <p className="text-xs text-muted-foreground mb-3">
@@ -1310,6 +1338,7 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
                   <button onClick={() => void joinRoom()} disabled={busy || !SCREEN_SHARE_CONFIGURED} className="mt-2 w-full inline-flex justify-center items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold hover:bg-secondary/50 disabled:opacity-50">
                     <Users className="w-4 h-4" /> {busy && state === "joining" ? "Joining…" : "Join room"}
                   </button>
+                </div>
                 </div>
               </div>
             )}
