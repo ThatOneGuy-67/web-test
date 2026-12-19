@@ -63,13 +63,12 @@ const BrowserChrome = ({
 
       <div className="flex-1 min-w-[150px] flex items-center gap-2 px-3 py-1.5 rounded-lg bg-input border border-border focus-within:border-primary">
         <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-        <input
+        <input data-tour-target="address-bar"
           value={value}
           onChange={e => setValue(e.target.value)}
           onFocus={e => e.currentTarget.select()}
           onKeyDown={handleKey}
           aria-label="Address bar"
-          data-tour-target="address-bar"
           className="flex-1 bg-transparent outline-none text-sm min-w-0"
         />
       </div>
