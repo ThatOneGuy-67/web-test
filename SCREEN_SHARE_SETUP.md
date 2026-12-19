@@ -4,7 +4,7 @@ Screen Share is integrated into the existing TOG's Web Firebase project. It reus
 
 ## Where to open it
 
-- Use **Screen Share** in the hub sidebar.
+- Open **Tools** in the hub sidebar, then select **Screen Share**.
 - Or open `/screenshare` directly.
 - The feature contains PC/iPhone capture, invite-code and invite-link joining, public lives (opt-in), room chat with a profanity mask, a custom video player, 720p/24–30 FPS capture targets, and a 30-person room limit including the host.
 
@@ -44,11 +44,12 @@ The seats are claimed with Realtime Database transactions. No `numChildren()` ru
 
 ## Host and viewer steps
 
-1. Open Screen Share and tap **Start sharing**.
-2. Select your screen or app and approve the browser prompt.
-3. Copy the invite link or code, or optionally check **Show my stream in Public Lives** before starting.
-4. Viewers open the link or enter the code and select **Join room**. They can also choose a live from Public Lives.
-5. Chat is shown beside the stream. Stop sharing to close the room.
+1. Open Screen Share. On a restrictive network such as school Wi-Fi, enable **Prefer TURN relay** before you start or join (the option is available after TURN has been configured).
+2. Tap **Start sharing**.
+3. Select your screen or app and approve the browser prompt.
+4. Copy the invite link or code, or optionally check **Show my stream in Public Lives** before starting.
+5. Viewers open the link or enter the code and select **Join room**. They can also choose a live from Public Lives.
+6. Chat is shown beside the stream. Stop sharing to close the room.
 
 ## Important behavior
 
