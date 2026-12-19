@@ -48,14 +48,17 @@ jobs:
           if [ -n "$TURN_DOMAIN" ] && [ -n "$TURN_API_KEY" ]; then
             echo "Metered TURN configuration detected."
           else
-            echo "::warning::Metered TURN configuration is incomplete; the relay checkbox will remain disabled."
-            [ -n "$TURN_DOMAIN" ] && echo "TURN domain: present" || echo "TURN domain: missing"
-            [ -n "$TURN_API_KEY" ] && echo "TURN API key: present" || echo "TURN API key: missing"
+            echo "::warning::Metered TURN is not fully configured; the relay option will stay disabled."
           fi
 
-
-      - name: Build
+      - name: Inject chat passwords and build
         env:
+          # GitHub Secrets/Variables override these defaults.
+          # If none are configured, these fallback passwords are used.
+          SNOOPY_ADMIN_PASSWORD: ${{ secrets.CUP || vars.CUP || 'cup1' }}
+          SNOOPY_MOD_PASSWORD: ${{ secrets.LOSER || vars.LOSER || 'loser' }}
+          SNOOPY_OWNER_PASSWORD: ${{ secrets.ALPHA || vars.ALPHA || '@lph@' }}
+
           VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH }}
           VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
@@ -78,10 +81,41 @@ jobs:
           VITE_ASSET_ORIGIN: ${{ vars.VITE_ASSET_ORIGIN }}
           VITE_MUSIC_CDN: ${{ vars.VITE_MUSIC_CDN }}
 
-        run: npm run build
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          p = Path("public/chat.html")
+          s = p.read_text()
+
+          replacements = {
+              "__SNOOPY_ADMIN_PASSWORD__": os.environ.get(
+                  "SNOOPY_ADMIN_PASSWORD", ""
+              ),
+              "__SNOOPY_MOD_PASSWORD__": os.environ.get(
+                  "SNOOPY_MOD_PASSWORD", ""
+              ),
+              "__SNOOPY_OWNER_PASSWORD__": os.environ.get(
+                  "SNOOPY_OWNER_PASSWORD", ""
+              ),
+          }
+
+          for old, new in replacements.items():
+              escaped = new.replace("\\", "\\\\").replace('"', '\\"')
+              s = s.replace(old, escaped)
+
+          p.write_text(s)
+          PY
+
+          npm run build
 
       - name: SPA fallback for client-side routes
-        run: cp dist/index.html dist/404.html
+        run: |
+          cp dist/index.html dist/404.html
+          mkdir -p dist/links dist/screenshare
+          cp dist/index.html dist/links/index.html
+          cp dist/index.html dist/screenshare/index.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
