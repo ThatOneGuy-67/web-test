@@ -33,6 +33,11 @@ export default function Account() {
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'sign-up') setMode('sign-up');
+  }, []);
+
+  useEffect(() => {
     if (!session?.user) return;
     (supabase as any).from('profiles').select('username, display_name, chat_name').eq('id', session.user.id).maybeSingle()
       .then(({ data }: any) => data && (setProfile(data), setUsername(data.username ?? ''), setDisplayName(data.display_name ?? ''), setChatName(data.chat_name ?? '')));
@@ -71,13 +76,6 @@ export default function Account() {
     if (saveError) setError(saveError.message); else { setProfile({ username, display_name: displayName }); setChatName(nextChatName); setMessage('Account settings saved.'); }
     setBusy(false);
   };
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("mode") === "sign-up") {
-      setMode("sign-up");
-    }
-  }, []);
 
   if (session?.user && mode !== 'reset') return <main className="min-h-screen p-4 md:p-8" data-tour-target="account-area"><div className="mx-auto max-w-xl glass-panel p-6 md:p-8">
     <Link to="/" className="mb-6 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="h-4 w-4" /> Back to home</Link>
