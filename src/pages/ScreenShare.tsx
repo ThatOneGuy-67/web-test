@@ -835,6 +835,12 @@ const ScreenShare = ({ mode = "share", onBack }: ScreenShareProps) => {
             setError("The connection dropped. Trying to reconnect…");
             setConnectionNotice("reconnecting");
             setState("reconnecting");
+            reconnectTimerRef.current = window.setTimeout(() => {
+              reconnectTimerRef.current = null;
+              if (peer.connectionState !== "connected" && peer.connectionState !== "closed") {
+                scheduleViewerReconnect();
+              }
+            }, 5_000);
           } finally {
             reconnectingRef.current = false;
           }
